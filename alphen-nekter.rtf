@@ -1,0 +1,417 @@
+{\rtf1\ansi\deff0\nouicompat{\fonttbl{\f0\fnil\fcharset0 Calibri;}{\f1\fnil Calibri;}}
+{\*\generator Riched20 10.0.19041}\viewkind4\uc1 
+\pard\sa200\sl276\slmult1\f0\fs22\lang9 tsx// 1. src/app/[lang]/layout.tsx\par
+import \{ ReactNode \} from 'react';\par
+import \{ notFound \} from 'next/navigation';\par
+import \{ getDictionary \} from '@/lib/getDictionary';\par
+\par
+const validLocales = ['en', 'de', 'fr', 'ar'] as const;\par
+type Locale = typeof validLocales[number];\par
+\par
+type Props = \{\par
+  children: ReactNode;\par
+  params: \{ lang: string \};\par
+\};\par
+\par
+export default async function LocaleLayout(\{ children, params \}: Props) \{\par
+  const \{ lang \} = params;\par
+\par
+  if (!validLocales.includes(lang as Locale)) \{\par
+    notFound();\par
+  \}\par
+\par
+  const dict = await getDictionary(lang as Locale);\par
+\par
+  const isRTL = lang === 'ar';\par
+\par
+  return (\par
+    <html lang=\{lang\} dir=\{isRTL ? 'rtl' : 'ltr'\} className="h-full">\par
+      <head />\par
+      <body className="h-full bg-[#0a0a0a] text-[#F5F0E6] antialiased">\par
+        \{children\}\par
+      </body>\par
+    </html>\par
+  );\par
+\}\par
+\par
+// Generate static params for all locales\par
+export async function generateStaticParams() \{\par
+  return validLocales.map((lang) => (\{ lang \}));\par
+\}\par
+tsx// 2. src/app/[lang]/(immersive)/layout.tsx\par
+import \{ ReactNode \} from 'react';\par
+import VideoBackground from '@/components/VideoBackground';\par
+import MagneticCursor from '@/components/MagneticCursor';\par
+import HoneyJarCanvas from '@/components/HoneyJarCanvas';\par
+import Header from '@/components/Header';\par
+import AudioToggle from '@/components/AudioToggle';\par
+\par
+type Props = \{\par
+  children: ReactNode;\par
+\};\par
+\par
+export default function ImmersiveLayout(\{ children \}: Props) \{\par
+  return (\par
+    <div className="relative h-screen w-screen overflow-hidden">\par
+      <VideoBackground />\par
+      <MagneticCursor />\par
+      <HoneyJarCanvas />\par
+      <Header />\par
+      <AudioToggle />\par
+      <main className="relative z-10 h-full">\{children\}</main>\par
+    </div>\par
+  );\par
+\}\par
+tsx// 3. src/components/MagneticCursor.tsx\par
+'use client';\par
+\par
+import \{ motion, useMotionValue, useSpring \} from 'framer-motion';\par
+import \{ useEffect, useState \} from 'react';\par
+\par
+export default function MagneticCursor() \{\par
+  const cursorX = useMotionValue(0);\par
+  const cursorY = useMotionValue(0);\par
+  const springX = useSpring(cursorX, \{ stiffness: 500, damping: 28 \});\par
+  const springY = useSpring(cursorY, \{ stiffness: 500, damping: 28 \});\par
+\par
+  const [isArabic, setIsArabic] = useState(false);\par
+\par
+  useEffect(() => \{\par
+    setIsArabic(document.documentElement.dir === 'rtl');\par
+  \}, []);\par
+\par
+  useEffect(() => \{\par
+    const moveCursor = (e: MouseEvent) => \{\par
+      cursorX.set(e.clientX - 16);\par
+      cursorY.set(e.clientY - 16);\par
+    \};\par
+    window.addEventListener('mousemove', moveCursor);\par
+    return () => window.removeEventListener('mousemove', moveCursor);\par
+  \}, [cursorX, cursorY]);\par
+\par
+  const cursorColor = isArabic ? '#065f46' : '#D4AF37';\par
+\par
+  return (\par
+    <>\par
+      <motion.div\par
+        className="fixed left-0 top-0 z-50 pointer-events-none mix-blend-difference"\par
+        style=\{\{\par
+          x: springX,\par
+          y: springY,\par
+        \}\}\par
+      >\par
+        <div\par
+          className="w-8 h-8 rounded-full"\par
+          style=\{\{ backgroundColor: cursorColor \}\}\par
+        />\par
+      </motion.div>\par
+      <style jsx global>\{`\par
+        * \{ cursor: none !important; \}\par
+      `\}</style>\par
+    </>\par
+  );\par
+\}\par
+glsl// 4. src/shaders/honey.frag\par
+uniform float time;\par
+uniform vec2 mouse; // normalized -1 to 1\par
+uniform float tiltStrength;\par
+\par
+varying vec2 vUv;\par
+varying vec3 vNormal;\par
+varying vec3 vPosition;\par
+\par
+void main() \{\par
+  vec3 gold = vec3(0.831, 0.686, 0.215); // #D4AF37\par
+  vec3 amber = vec3(1.0, 0.647, 0.0);\par
+  vec3 dark = vec3(0.2, 0.1, 0.0);\par
+\par
+  // Simple viscous flow simulation\par
+  float flow = sin(vUv.y * 10.0 - time * 0.5 + mouse.y * tiltStrength) * 0.05;\par
+  flow += sin(vUv.x * 8.0 + time * 0.3 + mouse.x * tiltStrength) * 0.03;\par
+\par
+  vec3 color = mix(gold, amber, vUv.y + flow);\par
+  color = mix(color, dark, smoothstep(0.0, 0.3, length(vUv - vec2(0.5))));\par
+\par
+  // Refraction-like highlight\par
+  vec3 lightDir = normalize(vec3(0.5, 1.0, 0.8));\par
+  float fresnel = pow(1.0 - dot(vNormal, lightDir), 2.0);\par
+  color += fresnel * vec3(1.0, 0.9, 0.7);\par
+\par
+  // Thickness (darker at bottom)\par
+  float thickness = smoothstep(0.0, 0.6, vUv.y);\par
+  color *= (1.0 - thickness * 0.4);\par
+\par
+  gl_FragColor = vec4(color, 0.95);\par
+\}\par
+tsx// src/components/HoneyJar.tsx (part of 4)\par
+'use client';\par
+\par
+import \{ useGLTF, shaderMaterial \} from '@react-three/drei';\par
+import \{ extend, useFrame, useThree \} from '@react-three/fiber';\par
+import \{ useEffect, useRef \} from 'react';\par
+import * as THREE from 'three';\par
+import honeyFrag from '@/shaders/honey.frag';\par
+\par
+const HoneyMaterial = shaderMaterial(\par
+  \{ time: 0, mouse: new THREE.Vector2(), tiltStrength: 2.0 \},\par
+  /* vertex */ `\par
+    varying vec2 vUv;\par
+    varying vec3 vNormal;\par
+    varying vec3 vPosition;\par
+    void main() \{\par
+      vUv = uv;\par
+      vNormal = normal;\par
+      vPosition = position;\par
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);\par
+    \}\par
+  `,\par
+  honeyFrag\par
+);\par
+\par
+extend(\{ HoneyMaterial \});\par
+\par
+type Props = \{ lowPoly?: boolean \};\par
+\par
+export default function HoneyJar(\{ lowPoly = false \}: Props) \{\par
+  const modelPath = lowPoly ? '/jar-low.glb' : '/jar-high.glb';\par
+  const \{ nodes \} = useGLTF(modelPath) as any;\par
+\par
+  const ref = useRef<THREE.Mesh>(null);\par
+  const materialRef = useRef<any>(null);\par
+\par
+  const \{ viewport, camera \} = useThree();\par
+\par
+  useFrame((state) => \{\par
+    if (materialRef.current) \{\par
+      materialRef.current.time = state.clock.elapsedTime;\par
+      materialRef.current.mouse.set(\par
+        (state.mouse.x * viewport.width) / viewport.width - 0.5,\par
+        -(state.mouse.y * viewport.height) / viewport.height + 0.5\par
+      );\par
+    \}\par
+  \});\par
+\par
+  // Device orientation for mobile slosh\par
+  useEffect(() => \{\par
+    const handleOrientation = (e: DeviceOrientationEvent) => \{\par
+      if (materialRef.current && e.beta && e.gamma) \{\par
+        materialRef.current.mouse.set(e.gamma / 90, e.beta / 90);\par
+      \}\par
+    \};\par
+    window.addEventListener('deviceorientation', handleOrientation);\par
+    return () => window.removeEventListener('deviceorientation', handleOrientation);\par
+  \}, []);\par
+\par
+  return (\par
+    <mesh ref=\{ref\} geometry=\{nodes.Jar.geometry\} scale=\{2\}>\par
+      <honeyMaterial ref=\{materialRef\} transparent />\par
+    </mesh>\par
+  );\par
+\}\par
+tsx// src/components/HoneyJarCanvas.tsx\par
+'use client';\par
+\par
+import \{ Canvas \} from '@react-three/fiber';\par
+import \{ OrbitControls, Environment, DeviceOrientationControls \} from '@react-three/drei';\par
+import \{ useEffect, useState \} from 'react';\par
+import HoneyJar from '@/components/HoneyJar';\par
+\par
+export default function HoneyJarCanvas() \{\par
+  const [isMobile, setIsMobile] = useState(false);\par
+\par
+  useEffect(() => \{\par
+    setIsMobile(/Mobi|Android/i.test(navigator.userAgent));\par
+  \}, []);\par
+\par
+  return (\par
+    <Canvas\par
+      dpr=\{isMobile ? [1, 1.5] : [1, 2]\}\par
+      camera=\{\{ position: [0, 0, 5], fov: 40 \}\}\par
+      className="fixed inset-0 z-0"\par
+    >\par
+      <ambientLight intensity=\{0.5\} />\par
+      <directionalLight position=\{[5, 10, 7]\} intensity=\{1\} />\par
+      <HoneyJar lowPoly=\{isMobile\} />\par
+      \{isMobile && <DeviceOrientationControls />\}\par
+      <Environment preset="dawn" />\par
+    </Canvas>\par
+  );\par
+\}\par
+tsx// 5. src/components/BankerVault.tsx (Modal)\par
+'use client';\par
+\par
+import \{ motion, AnimatePresence \} from 'framer-motion';\par
+import \{ X \} from 'lucide-react';\par
+\par
+type Props = \{ isOpen: boolean; onClose: () => void \};\par
+\par
+export default function BankerVault(\{ isOpen, onClose \}: Props) \{\par
+  return (\par
+    <AnimatePresence>\par
+      \{isOpen && (\par
+        <motion.div\par
+          initial=\{\{ opacity: 0 \}\}\par
+          animate=\{\{ opacity: 1 \}\}\par
+          exit=\{\{ opacity: 0 \}\}\par
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/90"\par
+          onClick=\{onClose\}\par
+        >\par
+          <motion.div\par
+            initial=\{\{ scale: 0, rotate: -180 \}\}\par
+            animate=\{\{ scale: 1, rotate: 0 \}\}\par
+            transition=\{\{ type: 'spring', stiffness: 100, damping: 30 \}\}\par
+            className="relative w-full max-w-2xl aspect-square"\par
+            onClick=\{(e) => e.stopPropagation()\}\par
+          >\par
+            \{/* Simple vault door SVG animation */\}\par
+            <svg viewBox="0 0 400 400" className="w-full h-full">\par
+              <motion.circle\par
+                cx="200"\par
+                cy="200"\par
+                r="180"\par
+                fill="#1a1a1a"\par
+                stroke="#D4AF37"\par
+                strokeWidth="20"\par
+                initial=\{\{ pathLength: 0 \}\}\par
+                animate=\{\{ pathLength: 1 \}\}\par
+                transition=\{\{ duration: 2 \}\}\par
+              />\par
+              <motion.path\par
+                d="M200 20 L200 380"\par
+                stroke="#D4AF37"\par
+                strokeWidth="10"\par
+                initial=\{\{ scaleY: 0 \}\}\par
+                animate=\{\{ scaleY: 1 \}\}\par
+                transition=\{\{ delay: 1 \}\}\par
+                transform="translate(200,200) rotate(0)"\par
+              />\par
+              \{/* Spinning handle */\}\par
+              <motion.g\par
+                animate=\{\{ rotate: 360 \}\}\par
+                transition=\{\{ duration: 3, repeat: Infinity, ease: 'linear' \}\}\par
+              >\par
+                <circle cx="300" cy="200" r="40" fill="#D4AF37" />\par
+              </motion.g>\par
+            </svg>\par
+\par
+            <motion.div\par
+              initial=\{\{ opacity: 0 \}\}\par
+              animate=\{\{ opacity: 1 \}\}\par
+              transition=\{\{ delay: 2 \}\}\par
+              className="absolute inset-0 flex flex-col items-center justify-center text-center px-12"\par
+            >\par
+              <h2 className="text-4xl font-serif mb-8">The Sovereign Vault Opens</h2>\par
+              <p className="text-xl mb-12">\par
+                Your Private Banker will contact you within 60 minutes.\par
+              </p>\par
+              <a\par
+                href="tel:+41445888888"\par
+                className="text-3xl underline decoration-gold"\par
+              >\par
+                +41 44 588 88 88\par
+              </a>\par
+            </motion.div>\par
+\par
+            <button\par
+              onClick=\{onClose\}\par
+              className="absolute top-8 right-8 text-gold"\par
+            >\par
+              <X size=\{48\} />\par
+            </button>\par
+          </motion.div>\par
+        </motion.div>\par
+      )\}\par
+    </AnimatePresence>\par
+  );\par
+\}\par
+TypeScript// 6. src/lib/getDictionary.ts (server-component pattern)\par
+'use server';\par
+\par
+import 'server-only';\par
+\par
+type Locale = 'en' | 'de' | 'fr' | 'ar';\par
+\par
+const dictionaries = \{\par
+  en: () => import('@/translations/en.json').then((module) => module.default),\par
+  de: () => import('@/translations/de.json').then((module) => module.default),\par
+  fr: () => import('@/translations/fr.json').then((module) => module.default),\par
+  ar: () => import('@/translations/ar.json').then((module) => module.default),\par
+\};\par
+\par
+export const getDictionary = async (locale: Locale) => dictionaries[locale]();\par
+JSON// Sample: src/translations/en.json\par
+\{\par
+  "home": \{\par
+    "title": "AlpenNektar \f1\emdash  The Sovereign Reserve",\par
+    "subtitle": "Only 77 jars crafted since 1924",\par
+    "available": "Available Jars",\par
+    "reserve": "Reserve Your Jar"\par
+  \},\par
+  "vault": \{\par
+    "message": "Your Private Banker will contact you in 60 minutes"\par
+  \}\par
+\}\par
+tsx// Additional key files (brief)\par
+\par
+\par
+// src/components/VideoBackground.tsx\par
+'use client';\par
+export default function VideoBackground() \{\par
+  return (\par
+    <video\par
+      autoPlay\par
+      loop\par
+      muted\par
+      playsInline\par
+      className="fixed inset-0 object-cover opacity-30"\par
+    >\par
+      <source src="/honey-drip.mp4" type="video/mp4" />\par
+      <source src="/honey-drip.webm" type="video/webm" />\par
+    </video>\par
+  );\par
+\}\par
+\par
+// src/components/AudioToggle.tsx\par
+'use client';\par
+import \{ useState, useEffect \} from 'react';\par
+export default function AudioToggle() \{\par
+  const [playing, setPlaying] = useState(false);\par
+  // Audio logic with alpine-wind.mp3\par
+  // Elegant toggle button in corner\par
+\}\par
+\par
+// src/components/ScarcityCounter.tsx\par
+'use client';\par
+import \{ animate \} from 'framer-motion';\par
+import \{ useEffect, useRef \} from 'react';\par
+\par
+export default function ScarcityCounter(\{ available = 12 \}) \{ // Mock real-time from API\par
+  const ref = useRef<HTMLSpanElement>(null);\par
+\par
+  useEffect(() => \{\par
+    if (ref.current) \{\par
+      animate(0, available, \{\par
+        duration: 2,\par
+        onUpdate: (v) => \{ if (ref.current) ref.current.textContent = Math.floor(v).toString(); \}\par
+      \});\par
+    \}\par
+  \}, [available]);\par
+\par
+  return <span ref=\{ref\} className="text-6xl font-serif">0</span>;\par
+\}\par
+\par
+// public/manifest.json (PWA ready)\par
+\{\par
+  "name": "AlpenNektar \emdash  The Sovereign Reserve",\par
+  "short_name": "AlpenNektar",\par
+  "icons": [\par
+    \{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" \},\par
+    \{ "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png" \}\par
+  ],\par
+  "theme_color": "#0a0a0a",\par
+  "background_color": "#0a0a0a",\par
+  "display": "standalone",\par
+  "start_url": "/"\par
+\}\f0\par
+}
+ 
